@@ -1,0 +1,16 @@
+*.sqlite
+*.sqlite-*
+*.db
+latest.json
+recovery.log.jsonl
+restart.log
+sessions/
+archived_sessions/
+.codex-global-state.json
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.venv/

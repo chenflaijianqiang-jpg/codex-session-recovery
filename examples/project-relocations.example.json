@@ -1,0 +1,12 @@
+{
+  "relocations": [
+    {
+      "old": "/Users/alice/Desktop/Old Project",
+      "new": "/Volumes/Work/Projects/Old Project"
+    },
+    {
+      "old": "C:\\Users\\Alice\\Desktop\\Old Project",
+      "new": "D:\\Projects\\Old Project"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+import json
+
+from codex_session_recovery import cli
+
+
+def test_status_reads_latest(tmp_path, capsys):
+    codex_home = tmp_path / ".codex"
+    status_dir = codex_home / "session-recovery"
+    status_dir.mkdir(parents=True)
+    (status_dir / "latest.json").write_text(
+        json.dumps(
+            {
+                "status": "ok",
+                "session_file_count": 2,
+                "thread_rows_after": 2,
+                "restart_required": False,
+                "unresolved_after": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = cli.main(["--codex-home", str(codex_home), "status"])
+
+    assert exit_code == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "ok"
+    assert output["session_file_count"] == 2
+
+
+def test_status_handles_missing_latest(tmp_path, capsys):
+    exit_code = cli.main(["--codex-home", str(tmp_path / ".codex"), "status"])
+
+    assert exit_code == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "missing"
