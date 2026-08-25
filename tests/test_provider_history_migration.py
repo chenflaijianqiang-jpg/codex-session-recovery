@@ -88,9 +88,10 @@ def test_migration_preserves_rollout_mtime(tmp_path):
     rollout.touch()
     import os
     os.utime(rollout, ns=(old_mtime_ns, old_mtime_ns))
+    filesystem_mtime_ns = rollout.stat().st_mtime_ns
     report = recovery.audit_provider_history(rollout, "openai")
     recovery.rewrite_provider_history(rollout, report)
-    assert rollout.stat().st_mtime_ns == old_mtime_ns
+    assert rollout.stat().st_mtime_ns == filesystem_mtime_ns
 
 
 def test_malformed_json_blocks_migration(tmp_path):
