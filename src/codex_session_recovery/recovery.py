@@ -37,6 +37,7 @@ PROJECT_RELOCATIONS_FILE = RECOVERY_DIR / "project-relocations.json"
 UUID_RE = re.compile(
     r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$"
 )
+CUSTOM_RESPONSE_MESSAGE_RE = re.compile(r"^resp_(.+)_msg$")
 
 
 def configure_paths(codex_home):
@@ -150,6 +151,223 @@ def provider_configuration():
     except OSError:
         pass
     return active, available
+
+
+def audit_provider_history(path, active_provider):
+    """Classify whether a rollout can safely move to the active provider."""
+    source_provider = None
+    message_rewrites = {}
+    function_id_rewrites = {}
+    provider_metadata_rewrites = {}
+    empty_calls = {}
+    outputs = {}
+    blockers = []
+
+    try:
+        rows = []
+        with path.open("r", encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle):
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                rows.append((line_number, row))
+                payload = row.get("payload")
+                if row.get("type") == "session_meta" and isinstance(payload, dict):
+                    if source_provider is None:
+                        source_provider = payload.get("model_provider") or "openai"
+                    recorded_provider = payload.get("model_provider")
+                    if recorded_provider and recorded_provider != active_provider:
+                        provider_metadata_rewrites[line_number] = active_provider
+                    continue
+                if row.get("type") != "response_item" or not isinstance(payload, dict):
+                    continue
+                if payload.get("type") == "function_call_output":
+                    call_id = payload.get("call_id")
+                    if isinstance(call_id, str) and call_id:
+                        outputs[call_id] = (line_number, payload.get("output"))
+                elif payload.get("type") == "function_call" and (
+                    not isinstance(payload.get("name"), str)
+                    or not payload.get("name").strip()
+                ):
+                    call_id = payload.get("call_id")
+                    if isinstance(call_id, str) and call_id:
+                        empty_calls[call_id] = line_number
+                    else:
+                        blockers.append("empty_function_name")
+
+        source_provider = source_provider or "openai"
+        provider_switch = source_provider != active_provider
+        drop_lines = set()
+        for call_id, call_line in empty_calls.items():
+            output_entry = outputs.get(call_id)
+            output_value = output_entry[1] if output_entry else None
+            if (
+                output_entry is not None
+                and isinstance(output_value, str)
+                and output_value.strip().startswith("unsupported call:")
+            ):
+                drop_lines.update((call_line, output_entry[0]))
+            else:
+                blockers.append("empty_function_name")
+
+        existing_ids = {
+            row["payload"].get("id")
+            for _, row in rows
+            if row.get("type") == "response_item"
+            and isinstance(row.get("payload"), dict)
+            and isinstance(row["payload"].get("id"), str)
+        }
+        for line_number, row in rows:
+            payload = row.get("payload")
+            if (
+                line_number in drop_lines
+                or row.get("type") != "response_item"
+                or not isinstance(payload, dict)
+            ):
+                continue
+            item_type = payload.get("type")
+            item_id = payload.get("id")
+            if item_type == "message" and isinstance(item_id, str) and item_id:
+                match = CUSTOM_RESPONSE_MESSAGE_RE.match(item_id)
+                if match:
+                    new_id = "msg_{}".format(match.group(1))
+                    if new_id in existing_ids and new_id != item_id:
+                        blockers.append("message_id_collision:{}".format(item_id))
+                    else:
+                        message_rewrites[line_number] = new_id
+                elif not item_id.startswith("msg_") and provider_switch:
+                    blockers.append("unsupported_message_id:{}".format(item_id))
+            elif item_type == "function_call" and isinstance(item_id, str):
+                if item_id.startswith("ctc_"):
+                    function_id_rewrites[line_number] = "fc_{}".format(item_id[4:])
+    except OSError as error:
+        blockers.append("rollout_read_error:{}".format(error))
+
+    blockers = sorted(set(blockers))
+    rewrite_required = bool(
+        provider_metadata_rewrites or message_rewrites or function_id_rewrites or drop_lines
+    )
+    status = "blocked" if blockers else ("migratable" if rewrite_required else "compatible")
+    return {
+        "path": str(path),
+        "source_provider": source_provider or "unknown",
+        "target_provider": active_provider,
+        "status": status,
+        "rewrite_required": rewrite_required,
+        "provider_metadata_to_update": len(provider_metadata_rewrites),
+        "message_ids_to_normalize": len(message_rewrites),
+        "function_ids_to_normalize": len(function_id_rewrites),
+        "failed_tool_pairs_to_remove": len(drop_lines) // 2,
+        "blockers": blockers,
+        "_message_rewrites": message_rewrites,
+        "_function_id_rewrites": function_id_rewrites,
+        "_provider_metadata_rewrites": provider_metadata_rewrites,
+        "_drop_line_numbers": sorted(drop_lines),
+    }
+
+
+def rewrite_provider_history(path, report):
+    """Atomically apply a previously audited provider-history migration."""
+    if report.get("status") == "blocked":
+        raise ValueError("refusing to rewrite blocked provider history")
+    if not report.get("rewrite_required"):
+        return
+    message_rewrites = report.get("_message_rewrites") or {}
+    function_id_rewrites = report.get("_function_id_rewrites") or {}
+    metadata_rewrites = report.get("_provider_metadata_rewrites") or {}
+    drop_lines = set(report.get("_drop_line_numbers") or [])
+    fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent))
+    try:
+        with path.open("r", encoding="utf-8") as source, os.fdopen(fd, "w", encoding="utf-8") as target:
+            for line_number, line in enumerate(source):
+                if line_number in drop_lines:
+                    continue
+                if line_number not in metadata_rewrites and line_number not in message_rewrites and line_number not in function_id_rewrites:
+                    target.write(line)
+                    continue
+                row = json.loads(line)
+                if line_number in metadata_rewrites:
+                    row["payload"]["model_provider"] = metadata_rewrites[line_number]
+                if line_number in message_rewrites:
+                    row["payload"]["id"] = message_rewrites[line_number]
+                if line_number in function_id_rewrites:
+                    row["payload"]["id"] = function_id_rewrites[line_number]
+                target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            target.flush()
+            os.fsync(target.fileno())
+        shutil.copymode(path, temp_name)
+        os.replace(temp_name, path)
+    finally:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
+def migrate_provider_histories(session_files, active_provider, result):
+    """Audit all rollouts and migrate only histories with deterministic fixes."""
+    reports = {session_id: audit_provider_history(path, active_provider) for session_id, path in session_files.items()}
+    migratable = [
+        (session_id, session_files[session_id], report)
+        for session_id, report in reports.items()
+        if report["status"] == "migratable"
+    ]
+    blocked = [
+        {
+            "session_id": session_id,
+            "rollout_path": str(session_files[session_id]),
+            "source_provider": report["source_provider"],
+            "blockers": report["blockers"],
+        }
+        for session_id, report in reports.items()
+        if report["status"] == "blocked"
+    ]
+    migrated = []
+    backup_dir = None
+    if migratable:
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        backup_dir = RECOVERY_DIR / "pre-provider-history-migration-{}".format(stamp)
+        backup_dir.mkdir(parents=True, exist_ok=False)
+        manifest = {"created_at": utc_now(), "active_provider": active_provider, "files": []}
+        for session_id, path, report in migratable:
+            backup_path = backup_dir / path.name
+            shutil.copy2(path, backup_path)
+            manifest["files"].append({
+                "session_id": session_id,
+                "rollout_path": str(path),
+                "backup_path": str(backup_path),
+                "provider_metadata_updated": report["provider_metadata_to_update"],
+                "message_ids_normalized": report["message_ids_to_normalize"],
+                "function_ids_normalized": report["function_ids_to_normalize"],
+                "failed_tool_pairs_removed": report["failed_tool_pairs_to_remove"],
+            })
+        atomic_json_write(backup_dir / "manifest.json", manifest)
+        for session_id, path, report in migratable:
+            try:
+                rewrite_provider_history(path, report)
+                verification = audit_provider_history(path, active_provider)
+                if verification["status"] == "blocked" or verification["rewrite_required"]:
+                    raise ValueError("post-migration provider history verification failed")
+                migrated.append(session_id)
+            except Exception as error:
+                backup_path = backup_dir / path.name
+                if backup_path.exists():
+                    shutil.copy2(backup_path, path)
+                blocked.append({
+                    "session_id": session_id,
+                    "rollout_path": str(path),
+                    "source_provider": report["source_provider"],
+                    "blockers": ["migration_error:{}: {}".format(type(error).__name__, error)],
+                })
+
+    result.update({
+        "provider_history_audited_count": len(reports),
+        "provider_history_migrated": migrated,
+        "provider_history_migrated_count": len(migrated),
+        "provider_history_backup_dir": str(backup_dir) if backup_dir else "",
+        "provider_migration_blocked": blocked,
+        "provider_migration_blocked_count": len(blocked),
+    })
+    return reports
 
 
 def repair_relocated_project_paths(connection, result):
@@ -654,6 +872,12 @@ def run_recovery(reason):
         "reconstructed_from_rollouts": [],
         "repaired_paths": [],
         "provider_rebindings": [],
+        "provider_history_audited_count": 0,
+        "provider_history_migrated": [],
+        "provider_history_migrated_count": 0,
+        "provider_history_backup_dir": "",
+        "provider_migration_blocked": [],
+        "provider_migration_blocked_count": 0,
         "unresolved_after": [],
         "status": "error",
     }
@@ -676,6 +900,11 @@ def run_recovery(reason):
             notify("会话数据库完整性异常，已停止自动写入并保留现场")
             return 3
 
+        history_reports = migrate_provider_histories(session_files, active_provider, result)
+        blocked_provider_ids = {
+            item["session_id"] for item in result["provider_migration_blocked"]
+        }
+
         columns = table_columns(connection)
         existing_rows = {row["id"]: dict(row) for row in connection.execute("SELECT * FROM threads")}
         result["thread_rows_before"] = len(existing_rows)
@@ -686,6 +915,8 @@ def run_recovery(reason):
             session_id
             for session_id, row in existing_rows.items()
             if row.get("model_provider") != active_provider
+            and session_id not in blocked_provider_ids
+            and history_reports.get(session_id, {}).get("status") != "blocked"
         )
         repairs_needed = bool(wanted or provider_rebind_ids)
         for session_id, row in existing_rows.items():
@@ -757,11 +988,19 @@ def run_recovery(reason):
         )
         result["restored_count"] = restored_count
         result["provider_rebinding_count"] = len(result["provider_rebindings"])
-        result["status"] = "ok" if not result["unresolved_after"] else "unresolved"
-        result["restart_required"] = bool(result["provider_rebindings"])
-        result["restart_reason"] = (
-            "model_provider_rebound" if result["provider_rebindings"] else ""
-        )
+        if result["provider_migration_blocked"]:
+            result["status"] = "provider_migration_blocked"
+        elif result["unresolved_after"]:
+            result["status"] = "unresolved"
+        else:
+            result["status"] = "ok"
+        restart_reasons = []
+        if result["provider_rebindings"]:
+            restart_reasons.append("model_provider_rebound")
+        if result["provider_history_migrated"]:
+            restart_reasons.append("provider_history_migrated")
+        result["restart_required"] = bool(restart_reasons)
+        result["restart_reason"] = ",".join(restart_reasons)
 
         if result["status"] == "ok":
             database_backup(connection, SNAPSHOT_DB)
@@ -769,7 +1008,11 @@ def run_recovery(reason):
         atomic_json_write(STATUS_FILE, result)
         append_log(result)
 
-        repaired_total = restored_count + len(result["provider_rebindings"])
+        repaired_total = (
+            restored_count
+            + len(result["provider_rebindings"])
+            + len(result["provider_history_migrated"])
+        )
         if repaired_total:
             notify("已自动恢复 {} 个会话链接".format(repaired_total))
         elif result["unresolved_after"]:

@@ -12,5 +12,6 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+release-dist-*/
 *.egg-info/
 .venv/

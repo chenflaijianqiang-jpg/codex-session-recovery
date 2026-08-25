@@ -1,0 +1,7 @@
+interface:
+  display_name: "重建会话条目"
+  short_description: "恢复会话索引、提供方历史兼容格式与项目关联"
+  default_prompt: "使用 $rebuild-session-entries 审计并恢复所有本地会话条目、提供方历史兼容格式和项目关联。"
+
+policy:
+  allow_implicit_invocation: false

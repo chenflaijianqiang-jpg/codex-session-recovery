@@ -15,6 +15,7 @@
 它会修复：
 
 - rollout 会话文件与 `state_5.sqlite` 线程索引的关联
+- 旧 provider 历史消息到当前 provider 的安全兼容迁移
 - 旧模型提供方到当前模型提供方的绑定
 - 本地项目与会话的映射关系
 - 项目侧栏展开时读取的聊天排序
@@ -27,6 +28,8 @@
 - 永不删除 rollout 会话文件
 - 写入前检查 SQLite 完整性
 - 修改数据库前自动备份 SQLite
+- 修改 rollout 前逐文件备份、原子替换并重新审计
+- 遇到未知历史格式或有效工具输出时阻止迁移，不猜测、不丢弃
 - 修改 `.codex-global-state.json` 前自动备份全局状态
 - 保留归档会话和内部 agent 线程，不把它们误显示为普通聊天
 
@@ -112,6 +115,10 @@ Skill 内部会执行：
 codex-session-recovery rebuild --reason skill-invocation
 ```
 
+该 Skill 在 `agents/openai.yaml` 中设置了 `allow_implicit_invocation: false`：普通任务、状态查询或仅仅发现历史缺失都不会自动扫描。只有显式调用 Skill，或 macOS 客户端出现新的进程 PID 时，才允许启动恢复。
+
+如需安装“仅客户端重启触发”的 macOS 监控，可把 `skills/rebuild-session-entries/scripts/monitor.zsh` 配置为用户 LaunchAgent。监控会记录上一次客户端 PID，同一进程不会重复扫描；它不会使用 `agent-start`、客户端关闭或普通任务作为触发条件。
+
 ## 状态字段
 
 `~/.codex/session-recovery/latest.json` 里的关键字段：
@@ -120,6 +127,9 @@ codex-session-recovery rebuild --reason skill-invocation
 - `unresolved_after`：必须为空
 - `session_file_count`：找到的 rollout 文件数
 - `thread_rows_after`：修复后的 SQLite 线程数
+- `provider_history_audited_count`：已审计历史格式的 rollout 数
+- `provider_history_migrated_count`：安全迁移的历史数
+- `provider_migration_blocked_count`：因未知或有价值内容而停止迁移的历史数，必须为 `0` 才算完整恢复
 - `project_assignment_status`：`ok` 或 `repaired`
 - `sidebar_order_status`：`ok` 或 `repaired`
 - `restart_required`：是否需要重启客户端
@@ -132,6 +142,7 @@ A conservative local recovery tool for rebuilding Codex desktop session entries,
 It repairs:
 
 - rollout file to `state_5.sqlite` thread index links
+- provider-specific rollout history migration before provider rebinding
 - stale model provider bindings
 - local project assignments
 - sidebar project thread ordering
@@ -144,6 +155,8 @@ The tool is intentionally cautious:
 - It never deletes rollout session files.
 - It checks SQLite integrity before writing.
 - It backs up SQLite before database repair.
+- It backs up, atomically rewrites, and re-audits every migrated rollout.
+- It blocks unknown formats and meaningful tool output instead of guessing or discarding data.
 - It backs up `.codex-global-state.json` before project state repair.
 - It preserves archived sessions and internal agent threads.
 
@@ -229,6 +242,8 @@ The skill runs:
 codex-session-recovery rebuild --reason skill-invocation
 ```
 
+The bundled Skill is explicit-only (`allow_implicit_invocation: false`). Ordinary tasks and read-only status checks do not scan. The optional macOS monitor at `skills/rebuild-session-entries/scripts/monitor.zsh` triggers only when a new ChatGPT or Codex client process PID appears.
+
 ## Status Fields
 
 Important fields in `~/.codex/session-recovery/latest.json`:
@@ -237,6 +252,9 @@ Important fields in `~/.codex/session-recovery/latest.json`:
 - `unresolved_after`: must be empty
 - `session_file_count`: number of rollout files found
 - `thread_rows_after`: number of indexed SQLite threads after repair
+- `provider_history_audited_count`: rollout histories audited for compatibility
+- `provider_history_migrated_count`: histories migrated with deterministic fixes
+- `provider_migration_blocked_count`: histories blocked to preserve unknown or meaningful content
 - `project_assignment_status`: `ok` or `repaired`
 - `sidebar_order_status`: `ok` or `repaired`
 - `restart_required`: whether the client should be restarted
