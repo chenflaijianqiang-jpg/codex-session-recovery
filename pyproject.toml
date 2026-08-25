@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-session-recovery"
-version = "0.2.0"
+version = "0.2.1"
 description = "Conservative local recovery for Codex desktop sessions and project mappings."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -32,6 +32,9 @@ dev = ["pytest>=8"]
 where = ["src"]
 
 [tool.setuptools.data-files]
+"share/codex-session-recovery" = [
+  "RELEASE_NOTES-v0.2.1.md"
+]
 "share/codex-session-recovery/skills/rebuild-session-entries" = [
   "skills/rebuild-session-entries/SKILL.md"
 ]
@@ -40,6 +43,7 @@ where = ["src"]
 ]
 "share/codex-session-recovery/skills/rebuild-session-entries/scripts" = [
   "skills/rebuild-session-entries/scripts/monitor.zsh",
+  "skills/rebuild-session-entries/scripts/monitor.ps1",
   "skills/rebuild-session-entries/scripts/rebuild_session_entries.py"
 ]
 

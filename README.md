@@ -95,11 +95,15 @@ codex-session-recovery rebuild --restart-if-required
 
 ## 平台支持
 
-| 系统 | 核心修复 | 自动重启客户端 |
-| --- | --- | --- |
-| macOS | 支持 | 支持 |
-| Linux | 支持 | v0.1 手动 |
-| Windows | 支持 | v0.1 手动 |
+| 系统 | 架构 | 核心修复 | 新 PID 自动扫描 | 自动重启客户端 |
+| --- | --- | --- | --- | --- |
+| macOS | Apple Silicon | 支持 | `monitor.zsh` | 支持 |
+| macOS | Intel | 支持，同一安装包 | `monitor.zsh` | 支持 |
+| Windows | x64 | 支持 | `monitor.ps1` | v0.2.1 支持 |
+| Windows | ARM64 | 代码兼容，未实机验证 | 已提供 | 已提供 |
+| Linux | x64/ARM64 | 支持 | 未提供 | 手动 |
+
+Apple Silicon 和 Intel Mac 使用同一个 `codex_session_recovery-0.2.1-py3-none-any.whl`，不需要区分下载包。详细版本区别见 [`RELEASE_NOTES-v0.2.1.md`](RELEASE_NOTES-v0.2.1.md)。
 
 ## Codex Skill
 
@@ -116,9 +120,9 @@ Skill 内部会执行：
 codex-session-recovery rebuild --reason skill-invocation
 ```
 
-该 Skill 在 `agents/openai.yaml` 中设置了 `allow_implicit_invocation: false`：普通任务、状态查询或仅仅发现历史缺失都不会自动扫描。只有显式调用 Skill，或 macOS 客户端出现新的进程 PID 时，才允许启动恢复。
+该 Skill 在 `agents/openai.yaml` 中设置了 `allow_implicit_invocation: false`：普通任务、状态查询或仅仅发现历史缺失都不会自动扫描。只有显式调用 Skill，或 macOS/Windows 客户端出现新的进程 PID 时，才允许启动恢复。
 
-如需安装“仅客户端重启触发”的 macOS 监控，可把 `skills/rebuild-session-entries/scripts/monitor.zsh` 配置为用户 LaunchAgent。监控会记录上一次客户端 PID，同一进程不会重复扫描；它不会使用 `agent-start`、客户端关闭或普通任务作为触发条件。
+macOS 监控是 `skills/rebuild-session-entries/scripts/monitor.zsh`，可配置为用户 LaunchAgent。Windows 监控是同目录的 `monitor.ps1`，可配置为登录时启动的计划任务。两者都会记录上一次客户端 PID，同一进程不会重复扫描；它们不会使用 `agent-start`、客户端关闭或普通任务作为触发条件。
 
 ## 状态字段
 
@@ -223,11 +227,15 @@ The destination must exist before the rule is applied.
 
 ## Platform Support
 
-| Platform | Core repair | Automatic client restart |
-| --- | --- | --- |
-| macOS | Yes | Yes |
-| Linux | Yes | Manual in v0.1 |
-| Windows | Yes | Manual in v0.1 |
+| Platform | Architecture | Core repair | New-PID scan | Automatic restart |
+| --- | --- | --- | --- | --- |
+| macOS | Apple Silicon | Yes | `monitor.zsh` | Yes |
+| macOS | Intel | Yes, same package | `monitor.zsh` | Yes |
+| Windows | x64 | Yes | `monitor.ps1` | Yes in v0.2.1 |
+| Windows | ARM64 | Code-compatible, not hardware-verified | Included | Included |
+| Linux | x64/ARM64 | Yes | Not included | Manual |
+
+Apple Silicon and Intel Macs use the same `codex_session_recovery-0.2.1-py3-none-any.whl`; no architecture-specific download is required. See [`RELEASE_NOTES-v0.2.1.md`](RELEASE_NOTES-v0.2.1.md) for version and package distinctions.
 
 ## Codex Skill
 
@@ -244,7 +252,7 @@ The skill runs:
 codex-session-recovery rebuild --reason skill-invocation
 ```
 
-The bundled Skill is explicit-only (`allow_implicit_invocation: false`). Ordinary tasks and read-only status checks do not scan. The optional macOS monitor at `skills/rebuild-session-entries/scripts/monitor.zsh` triggers only when a new ChatGPT or Codex client process PID appears.
+The bundled Skill is explicit-only (`allow_implicit_invocation: false`). Ordinary tasks and read-only status checks do not scan. The macOS `monitor.zsh` and Windows `monitor.ps1` trigger only when a new ChatGPT or Codex client process PID appears.
 
 ## Status Fields
 

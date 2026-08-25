@@ -1,6 +1,11 @@
 import json
 
 from codex_session_recovery import cli
+from codex_session_recovery import __version__
+
+
+def test_release_version_is_0_2_1():
+    assert __version__ == "0.2.1"
 
 
 def test_status_reads_latest(tmp_path, capsys):

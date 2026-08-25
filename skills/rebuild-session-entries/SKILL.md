@@ -10,7 +10,7 @@ description: Explicitly rebuild local Codex conversation entries, provider-compa
 ## 调用边界
 
 - 本 Skill 仅限用户明确调用。普通新任务、只读状态查询、provider 变化、会话缺失或 `latest.json` 异常都不能自动触发执行。
-- 客户端重启时的 `client-start` 自动恢复由后台监控负责，不要在任务开头重复运行。
+- 客户端重启时的 `client-start` 自动恢复由后台监控负责：macOS 使用 `monitor.zsh`，Windows 使用 `monitor.ps1`；不要在任务开头重复运行。
 - 如果用户只要求诊断或报告，先只读核对。
 
 ## 执行恢复
