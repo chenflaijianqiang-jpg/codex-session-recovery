@@ -30,6 +30,7 @@
 - 修改数据库前自动备份 SQLite
 - 修改 rollout 前逐文件备份、原子替换并重新审计
 - 遇到未知历史格式或有效工具输出时阻止迁移，不猜测、不丢弃
+- 当前自动格式转换只支持迁移到内置 `openai` provider；同一自定义 provider 的历史保持不变，其他迁移方向会停止并报告
 - 修改 `.codex-global-state.json` 前自动备份全局状态
 - 保留归档会话和内部 agent 线程，不把它们误显示为普通聊天
 
@@ -157,6 +158,7 @@ The tool is intentionally cautious:
 - It backs up SQLite before database repair.
 - It backs up, atomically rewrites, and re-audits every migrated rollout.
 - It blocks unknown formats and meaningful tool output instead of guessing or discarding data.
+- Automatic format conversion currently targets only the built-in `openai` provider; same-provider custom history stays unchanged and other migration directions are blocked.
 - It backs up `.codex-global-state.json` before project state repair.
 - It preserves archived sessions and internal agent threads.
 

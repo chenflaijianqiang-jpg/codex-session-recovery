@@ -142,3 +142,24 @@ def test_blocked_unindexed_session_is_not_reconstructed(tmp_path):
         assert database.execute("SELECT COUNT(*) FROM threads").fetchone()[0] == 0
     finally:
         database.close()
+
+
+def test_same_custom_provider_history_is_byte_identical(tmp_path):
+    rollout = tmp_path / "rollout-test.jsonl"
+    write_rollout(rollout, [
+        {"type": "message", "id": "resp_native_msg", "content": []},
+        {"type": "function_call", "id": "ctc_native", "name": "tool", "call_id": "native"},
+    ], provider="custom")
+    before = rollout.read_bytes()
+    report = recovery.audit_provider_history(rollout, "custom")
+    assert report["status"] == "compatible"
+    assert not report["rewrite_required"]
+    assert rollout.read_bytes() == before
+
+
+def test_openai_to_declared_custom_direction_is_blocked(tmp_path):
+    rollout = tmp_path / "rollout-test.jsonl"
+    write_rollout(rollout, [{"type": "message", "id": "msg_native", "content": []}], provider="openai")
+    report = recovery.audit_provider_history(rollout, "custom")
+    assert report["status"] == "blocked"
+    assert "unsupported_provider_migration:openai->custom" in report["blockers"]

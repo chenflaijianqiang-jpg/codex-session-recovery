@@ -187,7 +187,7 @@ def audit_provider_history(path, active_provider):
                     call_id = payload.get("call_id")
                     if isinstance(call_id, str) and call_id:
                         outputs[call_id] = (line_number, payload.get("output"))
-                elif payload.get("type") == "function_call" and (
+                elif active_provider == "openai" and payload.get("type") == "function_call" and (
                     not isinstance(payload.get("name"), str)
                     or not payload.get("name").strip()
                 ):
@@ -199,8 +199,15 @@ def audit_provider_history(path, active_provider):
 
         source_provider = source_provider or "openai"
         provider_switch = source_provider != active_provider
+        normalize_for_openai = active_provider == "openai"
+        if provider_switch and not normalize_for_openai:
+            blockers.append(
+                "unsupported_provider_migration:{}->{}".format(
+                    source_provider, active_provider
+                )
+            )
         drop_lines = set()
-        for call_id, call_line in empty_calls.items():
+        for call_id, call_line in empty_calls.items() if normalize_for_openai else ():
             output_entry = outputs.get(call_id)
             output_value = output_entry[1] if output_entry else None
             if (
@@ -229,7 +236,7 @@ def audit_provider_history(path, active_provider):
                 continue
             item_type = payload.get("type")
             item_id = payload.get("id")
-            if item_type == "message" and isinstance(item_id, str) and item_id:
+            if normalize_for_openai and item_type == "message" and isinstance(item_id, str) and item_id:
                 match = CUSTOM_RESPONSE_MESSAGE_RE.match(item_id)
                 if match:
                     new_id = "msg_{}".format(match.group(1))
@@ -237,9 +244,9 @@ def audit_provider_history(path, active_provider):
                         blockers.append("message_id_collision:{}".format(item_id))
                     else:
                         message_rewrites[line_number] = new_id
-                elif not item_id.startswith("msg_") and provider_switch:
+                elif not item_id.startswith("msg_"):
                     blockers.append("unsupported_message_id:{}".format(item_id))
-            elif item_type == "function_call" and isinstance(item_id, str):
+            elif normalize_for_openai and item_type == "function_call" and isinstance(item_id, str):
                 if item_id.startswith("ctc_"):
                     new_id = "fc_{}".format(item_id[4:])
                     if new_id in existing_ids and new_id != item_id:

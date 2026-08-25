@@ -56,6 +56,7 @@ codex-session-recovery restart-client
 - 永不删除 rollout 会话文件。
 - 任何提供方重绑前必须先审计 rollout 历史格式；未知 ID、有效工具输出或迁移校验失败必须阻止该会话重绑。
 - 仅允许确定性修复：`resp_*_msg` 转为 `msg_*`，`ctc_*` 转为 `fc_*`，以及成对移除工具名为空且输出明确以 `unsupported call:` 开头的失败调用。
+- 上述格式转换仅用于迁移到内置 `openai` provider；同一自定义 provider 不改写，其他迁移方向列入 `provider_migration_blocked`。
 - rollout 修改前逐文件备份并生成 `manifest.json`，使用原子替换写入，随后再次审计。
 - 修改数据库前保留 `pre-repair-*.sqlite` 备份。
 - 修改全局项目状态前保留 `pre-project-repair-*.json` 备份。
