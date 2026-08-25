@@ -49,6 +49,8 @@ def test_windows_monitor_is_restart_only_and_bundled():
     assert "CODEX_RECOVERY_FIXED_CLIENT_PID" in text
     assert "CODEX_RECOVERY_FIXED_CLIENT_SNAPSHOT" in text
     assert "$LASTEXITCODE" in text
+    assert "Get-CimInstance" in text
+    assert "--type=" in text
     assert '"skills/rebuild-session-entries/scripts/monitor.ps1"' in (
         root / "pyproject.toml"
     ).read_text(encoding="utf-8")

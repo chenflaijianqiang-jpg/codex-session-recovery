@@ -26,8 +26,13 @@ function Get-ClientSnapshot {
         return @("Client:$($env:CODEX_RECOVERY_FIXED_CLIENT_PID)")
     }
     return @(
-        Get-Process -Name ChatGPT,Codex -ErrorAction SilentlyContinue |
-            ForEach-Object { "$($_.ProcessName):$($_.Id)" } |
+        Get-CimInstance Win32_Process `
+            -Filter "Name = 'ChatGPT.exe' OR Name = 'Codex.exe'" `
+            -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.CommandLine -or $_.CommandLine -notmatch '(^|\s)--type=' } |
+            ForEach-Object {
+                "$([System.IO.Path]::GetFileNameWithoutExtension($_.Name)):$($_.ProcessId)"
+            } |
             Sort-Object -Unique
     )
 }
