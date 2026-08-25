@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 
 from codex_session_recovery import recovery
@@ -78,3 +79,66 @@ def test_batch_migration_creates_backup_manifest(tmp_path):
     manifest = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
     assert "resp_backup_msg" in Path(manifest["files"][0]["backup_path"]).read_text(encoding="utf-8")
     assert "msg_backup" in rollout.read_text(encoding="utf-8")
+
+
+def test_migration_preserves_rollout_mtime(tmp_path):
+    rollout = tmp_path / "rollout-test.jsonl"
+    write_rollout(rollout, [{"type": "message", "id": "resp_old_msg", "content": []}])
+    old_mtime_ns = 1_600_000_000_123_456_789
+    rollout.touch()
+    import os
+    os.utime(rollout, ns=(old_mtime_ns, old_mtime_ns))
+    report = recovery.audit_provider_history(rollout, "openai")
+    recovery.rewrite_provider_history(rollout, report)
+    assert rollout.stat().st_mtime_ns == old_mtime_ns
+
+
+def test_malformed_json_blocks_migration(tmp_path):
+    rollout = tmp_path / "rollout-test.jsonl"
+    write_rollout(rollout, [{"type": "message", "id": "msg_native", "content": []}])
+    with rollout.open("a", encoding="utf-8") as handle:
+        handle.write("{not-json}\n")
+    report = recovery.audit_provider_history(rollout, "openai")
+    assert report["status"] == "blocked"
+    assert "malformed_json:line_3" in report["blockers"]
+
+
+def test_function_id_collision_blocks_migration(tmp_path):
+    rollout = tmp_path / "rollout-test.jsonl"
+    write_rollout(rollout, [
+        {"type": "function_call", "id": "ctc_same", "name": "one", "call_id": "one"},
+        {"type": "function_call", "id": "fc_same", "name": "two", "call_id": "two"},
+    ])
+    report = recovery.audit_provider_history(rollout, "openai")
+    assert report["status"] == "blocked"
+    assert "function_id_collision:ctc_same" in report["blockers"]
+
+
+def test_invalid_requested_provider_stops_before_writes(tmp_path):
+    codex_home = tmp_path / ".codex"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text('model_provider = "custom"\n', encoding="utf-8")
+    recovery.configure_paths(codex_home)
+    assert recovery.run_recovery("test") == 3
+    status = json.loads(recovery.STATUS_FILE.read_text(encoding="utf-8"))
+    assert status["status"] == "model_provider_not_found"
+    assert status["active_model_provider"] == "custom"
+
+
+def test_blocked_unindexed_session_is_not_reconstructed(tmp_path):
+    codex_home = tmp_path / ".codex"
+    session_id = "00000000-0000-0000-0000-000000000001"
+    rollout = codex_home / "sessions" / f"rollout-2026-01-01-{session_id}.jsonl"
+    rollout.parent.mkdir(parents=True)
+    write_rollout(rollout, [{"type": "message", "id": "item_unknown", "content": []}])
+    database = sqlite3.connect(codex_home / "state_5.sqlite")
+    database.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT, rollout_path TEXT, archived INTEGER)")
+    database.commit()
+    database.close()
+    recovery.configure_paths(codex_home)
+    assert recovery.run_recovery("test") == 2
+    database = sqlite3.connect(codex_home / "state_5.sqlite")
+    try:
+        assert database.execute("SELECT COUNT(*) FROM threads").fetchone()[0] == 0
+    finally:
+        database.close()

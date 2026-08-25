@@ -147,7 +147,6 @@ def provider_configuration():
             setting = re.match(r'^model_provider\s*=\s*"([^"]+)"', line)
             if setting:
                 active = setting.group(1)
-                available.add(active)
     except OSError:
         pass
     return active, available
@@ -170,6 +169,8 @@ def audit_provider_history(path, active_provider):
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
+                    if line.strip():
+                        blockers.append("malformed_json:line_{}".format(line_number + 1))
                     continue
                 rows.append((line_number, row))
                 payload = row.get("payload")
@@ -240,7 +241,11 @@ def audit_provider_history(path, active_provider):
                     blockers.append("unsupported_message_id:{}".format(item_id))
             elif item_type == "function_call" and isinstance(item_id, str):
                 if item_id.startswith("ctc_"):
-                    function_id_rewrites[line_number] = "fc_{}".format(item_id[4:])
+                    new_id = "fc_{}".format(item_id[4:])
+                    if new_id in existing_ids and new_id != item_id:
+                        blockers.append("function_id_collision:{}".format(item_id))
+                    else:
+                        function_id_rewrites[line_number] = new_id
     except OSError as error:
         blockers.append("rollout_read_error:{}".format(error))
 
@@ -296,7 +301,7 @@ def rewrite_provider_history(path, report):
                 target.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
             target.flush()
             os.fsync(target.fileno())
-        shutil.copymode(path, temp_name)
+        shutil.copystat(path, temp_name)
         os.replace(temp_name, path)
     finally:
         if os.path.exists(temp_name):
@@ -882,6 +887,16 @@ def run_recovery(reason):
         "status": "error",
     }
 
+    if active_provider not in available_providers:
+        result["status"] = "model_provider_not_found"
+        result["provider_configuration_error"] = (
+            "Model provider {!r} is not declared in config.toml".format(active_provider)
+        )
+        atomic_json_write(STATUS_FILE, result)
+        append_log(result)
+        notify("当前模型提供方未配置，已停止自动写入")
+        return 3
+
     if not STATE_DB.exists():
         result["status"] = "state_db_missing"
         atomic_json_write(STATUS_FILE, result)
@@ -934,7 +949,7 @@ def run_recovery(reason):
             )
             database_backup(connection, RECOVERY_DIR / backup_name)
 
-        remaining = set(wanted)
+        remaining = set(wanted) - blocked_provider_ids
         for source_db in backup_candidates():
             if not remaining:
                 break

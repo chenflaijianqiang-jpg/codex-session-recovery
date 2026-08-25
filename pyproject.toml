@@ -31,5 +31,17 @@ dev = ["pytest>=8"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.data-files]
+"share/codex-session-recovery/skills/rebuild-session-entries" = [
+  "skills/rebuild-session-entries/SKILL.md"
+]
+"share/codex-session-recovery/skills/rebuild-session-entries/agents" = [
+  "skills/rebuild-session-entries/agents/openai.yaml"
+]
+"share/codex-session-recovery/skills/rebuild-session-entries/scripts" = [
+  "skills/rebuild-session-entries/scripts/monitor.zsh",
+  "skills/rebuild-session-entries/scripts/rebuild_session_entries.py"
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
