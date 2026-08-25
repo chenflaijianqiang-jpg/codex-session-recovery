@@ -39,3 +39,14 @@ def test_status_handles_missing_latest(tmp_path, capsys):
     assert exit_code == 0
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "missing"
+
+
+def test_agent_start_reason_does_not_scan_or_write_status(tmp_path, capsys):
+    codex_home = tmp_path / ".codex"
+    cli.main(["--codex-home", str(codex_home), "rebuild", "--reason", "agent-start"])
+    assert json.loads(capsys.readouterr().out) == {
+        "reason": "agent-start",
+        "status": "skipped_non_trigger",
+    }
+    assert not (codex_home / "session-recovery/latest.json").exists()
+    assert not (codex_home / "session-recovery/recovery.log.jsonl").exists()

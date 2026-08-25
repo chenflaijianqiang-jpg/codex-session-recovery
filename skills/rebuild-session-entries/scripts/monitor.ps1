@@ -18,38 +18,60 @@ $StartDelay = if ($env:CODEX_RECOVERY_START_DELAY) {
 }
 $MonitorOnce = $env:CODEX_RECOVERY_MONITOR_ONCE -eq '1'
 
-function Get-ClientPid {
-    if ($null -ne $env:CODEX_RECOVERY_FIXED_CLIENT_PID) {
-        return $env:CODEX_RECOVERY_FIXED_CLIENT_PID
+function Get-ClientSnapshot {
+    if ($null -ne $env:CODEX_RECOVERY_FIXED_CLIENT_SNAPSHOT) {
+        return @($env:CODEX_RECOVERY_FIXED_CLIENT_SNAPSHOT -split ';' | Where-Object { $_ })
     }
-    $process = Get-Process -Name ChatGPT,Codex -ErrorAction SilentlyContinue |
-        Sort-Object Id |
-        Select-Object -First 1
-    if ($null -eq $process) { return $null }
-    return [string]$process.Id
+    if ($null -ne $env:CODEX_RECOVERY_FIXED_CLIENT_PID) {
+        return @("Client:$($env:CODEX_RECOVERY_FIXED_CLIENT_PID)")
+    }
+    return @(
+        Get-Process -Name ChatGPT,Codex -ErrorAction SilentlyContinue |
+            ForEach-Object { "$($_.ProcessName):$($_.Id)" } |
+            Sort-Object -Unique
+    )
 }
 
-function Set-RecordedClientPid([string]$PidValue) {
+function Get-RecordedClientSnapshot {
+    if (-not (Test-Path -LiteralPath $ClientPidFile)) { return @() }
+    return @(
+        Get-Content -LiteralPath $ClientPidFile |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ }
+    )
+}
+
+function Set-RecordedClientSnapshot([string[]]$Snapshot) {
     $directory = Split-Path -Parent $ClientPidFile
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
     $temporary = "$ClientPidFile.tmp.$PID"
-    [System.IO.File]::WriteAllText($temporary, "$PidValue`n")
+    [System.IO.File]::WriteAllLines($temporary, $Snapshot)
     Move-Item -LiteralPath $temporary -Destination $ClientPidFile -Force
 }
 
 function Invoke-ClientStartRecovery {
-    $currentPid = Get-ClientPid
-    if (-not $currentPid) { return }
-    $recordedPid = if (Test-Path -LiteralPath $ClientPidFile) {
-        (Get-Content -LiteralPath $ClientPidFile -Raw).Trim()
-    } else {
-        ''
+    $current = @(Get-ClientSnapshot)
+    $recorded = @(Get-RecordedClientSnapshot)
+    if ($current.Count -eq 0) {
+        if ($recorded.Count -gt 0) { Set-RecordedClientSnapshot @() }
+        return
     }
-    if ($currentPid -eq $recordedPid) { return }
+    $newProcesses = @($current | Where-Object { $_ -notin $recorded })
+    if ($newProcesses.Count -eq 0) {
+        if (($current -join "`n") -ne ($recorded -join "`n")) {
+            Set-RecordedClientSnapshot $current
+        }
+        return
+    }
     if ($StartDelay -gt 0) { Start-Sleep -Milliseconds ([int]($StartDelay * 1000)) }
-    if ((Get-ClientPid) -ne $currentPid) { return }
+    $confirmed = @(Get-ClientSnapshot)
+    $stableNewProcesses = @($confirmed | Where-Object { $_ -notin $recorded })
+    if ($stableNewProcesses.Count -eq 0) { return }
     & $RecoveryCommand --codex-home $CodexHome rebuild --reason client-start
-    Set-RecordedClientPid $currentPid
+    if ($LASTEXITCODE -ne 0) {
+        throw "Recovery command failed with exit code $LASTEXITCODE."
+    }
+    Set-RecordedClientSnapshot $confirmed
 }
 
 do {

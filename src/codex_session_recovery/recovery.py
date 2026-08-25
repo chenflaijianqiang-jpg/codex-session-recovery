@@ -38,6 +38,7 @@ UUID_RE = re.compile(
     r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$"
 )
 CUSTOM_RESPONSE_MESSAGE_RE = re.compile(r"^resp_(.+)_msg$")
+NON_TRIGGER_REASONS = frozenset({"agent-start", "account-change", "client-stop"})
 
 
 def configure_paths(codex_home):
@@ -865,6 +866,8 @@ def parse_rollout(path, session_id, current_columns, active_provider, available_
 
 
 def run_recovery(reason):
+    if reason in NON_TRIGGER_REASONS:
+        return 0
     RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
     checked_at = utc_now()
     session_files, duplicates = collect_session_files()

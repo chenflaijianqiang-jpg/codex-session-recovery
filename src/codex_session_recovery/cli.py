@@ -82,6 +82,16 @@ def main(argv: list[str] | None = None) -> int:
         return restart_client(codex_home)
 
     if args.command == "rebuild":
+        if args.reason in recovery.NON_TRIGGER_REASONS:
+            print(
+                json.dumps(
+                    {"status": "skipped_non_trigger", "reason": args.reason},
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
         recovery.configure_paths(codex_home)
         exit_code = recovery.run_recovery(args.reason)
         payload = load_latest(codex_home)
