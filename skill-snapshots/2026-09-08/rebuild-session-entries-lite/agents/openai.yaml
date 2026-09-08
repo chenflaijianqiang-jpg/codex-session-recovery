@@ -1,0 +1,6 @@
+interface:
+  display_name: "重建会话条目（轻量化）"
+  short_description: "仅修复本地会话、项目和侧栏映射，不创建备份"
+  default_prompt: "使用 $rebuild-session-entries-lite 轻量修复本地会话索引、项目归属和侧栏顺序。"
+policy:
+  allow_implicit_invocation: false

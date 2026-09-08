@@ -107,6 +107,8 @@ Apple Silicon 和 Intel Mac 使用同一个 `codex_session_recovery-0.2.1-py3-no
 
 ## Codex Skill
 
+2026-09-08 起，恢复能力分为两个明确版本：需要 provider 迁移和恢复前备份时使用完整版 `$rebuild-session-entries`；只需本地索引、项目和侧栏映射时使用不创建备份的 `$rebuild-session-entries-lite`。可分发源码快照位于 `skill-snapshots/2026-09-08/`，详见 [`RELEASE_NOTES-skills-2026.09.08.md`](RELEASE_NOTES-skills-2026.09.08.md)。
+
 `skills/rebuild-session-entries` 目录里包含 Codex skill 包装层。安装 CLI 后，可以把 skill 复制到 Codex skills 目录：
 
 ```bash
