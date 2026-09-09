@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -46,7 +47,7 @@ class MappingOnlyModeTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            with sqlite3.connect(codex_root / "state_5.sqlite") as connection:
+            with closing(sqlite3.connect(codex_root / "state_5.sqlite")) as connection:
                 connection.execute(
                     """
                     CREATE TABLE threads (
@@ -74,6 +75,7 @@ class MappingOnlyModeTests(unittest.TestCase):
                         """,
                         (thread_id, str(rollout), temp_dir),
                     )
+                connection.commit()
             (codex_root / "config.toml").write_text(
                 'model_provider = "openai"\n',
                 encoding="utf-8",
@@ -110,7 +112,7 @@ class MappingOnlyModeTests(unittest.TestCase):
 
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertTrue(rollout.is_file())
-            with sqlite3.connect(codex_root / "state_5.sqlite") as connection:
+            with closing(sqlite3.connect(codex_root / "state_5.sqlite")) as connection:
                 ids = {
                     row[0]
                     for row in connection.execute("SELECT id FROM threads")
@@ -161,7 +163,7 @@ class MappingOnlyModeTests(unittest.TestCase):
             recovery_dir.mkdir(parents=True)
 
             sentinel_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-            with sqlite3.connect(codex_root / "state_5.sqlite") as connection:
+            with closing(sqlite3.connect(codex_root / "state_5.sqlite")) as connection:
                 connection.execute(
                     """
                     CREATE TABLE threads (
@@ -193,6 +195,7 @@ class MappingOnlyModeTests(unittest.TestCase):
                         str(Path(temp_dir) / "sentinel-project"),
                     ),
                 )
+                connection.commit()
 
             session_id = "11111111-2222-4333-8444-555555555555"
             rollout = session_dir / f"rollout-2026-08-25T00-00-00-{session_id}.jsonl"
@@ -267,7 +270,7 @@ class MappingOnlyModeTests(unittest.TestCase):
 
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertEqual(rollout.read_bytes(), rollout_before)
-            with sqlite3.connect(codex_root / "state_5.sqlite") as connection:
+            with closing(sqlite3.connect(codex_root / "state_5.sqlite")) as connection:
                 self.assertEqual(
                     connection.execute(
                         "SELECT model_provider FROM threads WHERE id=?",
